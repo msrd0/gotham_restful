@@ -1,4 +1,4 @@
-use gotham_restful::ResourceError;
+use gotham_restful::{AuthError, AuthErrorOrOther, IntoResponseError, ResourceError};
 
 #[derive(ResourceError)]
 enum Error {
@@ -33,4 +33,22 @@ mod resource_error {
 		assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
 		assert_eq!(res.mime(), None); // TODO shouldn't this be a json error message?
 	}
+}
+
+#[derive(Debug, Clone, ResourceError)]
+enum CustomError {
+	#[status(BAD_REQUEST)]
+	#[display("bad request")]
+	BadRequest
+}
+
+#[test]
+fn auth_error_or_other_delegates_to_resource_error() {
+	let err = AuthErrorOrOther::Other(CustomError::BadRequest);
+	let res = err.into_response_error().unwrap();
+	assert_eq!(res.status(), gotham::hyper::StatusCode::BAD_REQUEST);
+
+	let err: AuthErrorOrOther<CustomError> = AuthError::new("nope").into();
+	let res = err.into_response_error().unwrap();
+	assert_eq!(res.status(), gotham::hyper::StatusCode::FORBIDDEN);
 }

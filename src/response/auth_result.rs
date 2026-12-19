@@ -1,6 +1,5 @@
 use crate::{IntoResponseError, Response};
 use gotham::{hyper::StatusCode, mime::TEXT_PLAIN_UTF_8};
-use gotham_restful_derive::ResourceError;
 #[cfg(feature = "openapi")]
 use openapi_type::{OpenapiSchema, OpenapiType};
 
@@ -73,13 +72,50 @@ pub type AuthSuccess<T> = Result<T, AuthError>;
 /// This is an error type that either yields a _403 Forbidden_ response if produced
 /// from an authentication error, or delegates to another error type. This type is
 /// best used with [`AuthResult`].
-#[derive(Debug, Clone, ResourceError)]
+#[derive(Debug, Clone)]
 pub enum AuthErrorOrOther<E> {
-	Forbidden(#[from] AuthError),
-
-	#[status(INTERNAL_SERVER_ERROR)]
-	#[display("{0}")]
+	Forbidden(AuthError),
 	Other(E)
+}
+
+impl<E> IntoResponseError for AuthErrorOrOther<E>
+where
+	E: IntoResponseError<Err = serde_json::Error>
+{
+	type Err = serde_json::Error;
+
+	fn into_response_error(self) -> Result<Response, Self::Err> {
+		match self {
+			Self::Forbidden(err) => err.into_response_error(),
+			Self::Other(err) => err.into_response_error()
+		}
+	}
+
+	#[cfg(feature = "openapi")]
+	fn status_codes() -> Vec<StatusCode> {
+		let mut codes = <AuthError as IntoResponseError>::status_codes();
+		for code in <E as IntoResponseError>::status_codes() {
+			if !codes.contains(&code) {
+				codes.push(code);
+			}
+		}
+		codes
+	}
+
+	#[cfg(feature = "openapi")]
+	fn schema(code: StatusCode) -> OpenapiSchema {
+		if code == StatusCode::FORBIDDEN {
+			<AuthError as IntoResponseError>::schema(code)
+		} else {
+			<E as IntoResponseError>::schema(code)
+		}
+	}
+}
+
+impl<E> From<AuthError> for AuthErrorOrOther<E> {
+	fn from(err: AuthError) -> Self {
+		Self::Forbidden(err)
+	}
 }
 
 mod private {
